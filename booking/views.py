@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.pagination import PageNumberPagination
@@ -91,12 +92,20 @@ class ResourceDetail(APIView):
                                'bookings only.')
     def put(self, request, ref):
         platform = platform_of(request)
-        existing = Resource.objects.filter(platform=platform, external_ref=ref).first()
-        s = ResourceSerializer(existing, data=request.data, partial=existing is not None)
-        s.is_valid(raise_exception=True)
         if len(ref) > 120:
             raise serializers.ValidationError({'ref': 'At most 120 characters.'})
-        r = s.save(platform=platform, external_ref=ref)
+        with transaction.atomic():
+            existing = Resource.objects.select_for_update().filter(platform=platform, external_ref=ref).first()
+            s = ResourceSerializer(existing, data=request.data, partial=existing is not None)
+            s.is_valid(raise_exception=True)
+            try:
+                with transaction.atomic():
+                    r = s.save(platform=platform, external_ref=ref)
+            except IntegrityError:
+                existing = Resource.objects.select_for_update().get(platform=platform, external_ref=ref)
+                s = ResourceSerializer(existing, data=request.data, partial=True)
+                s.is_valid(raise_exception=True)
+                r = s.save(platform=platform, external_ref=ref)
         return Response(ResourceSerializer(r).data, status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED)
 
 
@@ -143,8 +152,11 @@ class OverrideView(APIView):
 
     @extend_schema(responses={204: None}, description='Back to the weekly hours for that date.')
     def delete(self, request, ref, day):
+        parsed = parse_date(day)
+        if parsed is None:
+            raise serializers.ValidationError({'day': 'Use YYYY-MM-DD.'})
         r = get_object_or_404(Resource, platform=platform_of(request), external_ref=ref)
-        DateOverride.objects.filter(resource=r, date=day).delete()
+        DateOverride.objects.filter(resource=r, date=parsed).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -382,7 +394,12 @@ class ClosureByRef(APIView):
         s.is_valid(raise_exception=True)
         with transaction.atomic():
             existing = Closure.objects.select_for_update().filter(platform=platform, external_ref=ref).first()
-            data = save_closure(platform, s.validated_data, existing)
+            try:
+                with transaction.atomic():
+                    data = save_closure(platform, s.validated_data, existing)
+            except IntegrityError:
+                existing = Closure.objects.select_for_update().get(platform=platform, external_ref=ref)
+                data = save_closure(platform, s.validated_data, existing)
         return Response(data, status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED)
 
     @extend_schema(responses={204: None})

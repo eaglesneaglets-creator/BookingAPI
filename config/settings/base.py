@@ -94,6 +94,14 @@ ADMIN_URL = config('ADMIN_URL', default='admin/')
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['booking.auth.PlatformKeyAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['booking.auth.IsPlatform'],
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'booking.auth.PlatformRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': config('THROTTLE_ANON_RATE', default='60/minute'),
+        'platform': config('THROTTLE_PLATFORM_RATE', default='1200/minute'),
+    },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 100,

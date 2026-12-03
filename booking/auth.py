@@ -14,6 +14,7 @@ from django.utils import timezone
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
+from rest_framework.throttling import SimpleRateThrottle
 
 from .models import ApiKey, sha256_hex
 
@@ -61,3 +62,14 @@ class IsPlatform(BasePermission):
 
     def has_permission(self, request, view):
         return isinstance(request.user, PlatformPrincipal)
+
+
+class PlatformRateThrottle(SimpleRateThrottle):
+    """Rate-limit requests per platform API key."""
+
+    scope = 'platform'
+
+    def get_cache_key(self, request, view):
+        if not isinstance(request.user, PlatformPrincipal):
+            return None
+        return self.cache_format % {'scope': self.scope, 'ident': str(request.user.platform.pk)}

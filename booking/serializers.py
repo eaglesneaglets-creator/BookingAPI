@@ -82,7 +82,7 @@ class RequirementSerializer(serializers.Serializer):
         if not attrs.get('resources') and not attrs.get('kind'):
             raise serializers.ValidationError('Give `resources`, `kind`, or both.')
         req = attrs['required']
-        if req != 'all' and (not req.isdigit() or int(req) < 1):
+        if req != 'all' and (not req.isascii() or not req.isdigit() or int(req) < 1):
             raise serializers.ValidationError({'required': '"all" or a whole number from 1.'})
         return attrs
 
